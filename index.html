@@ -1,0 +1,920 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Evolución Arquitectónica de los Hospitales</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'base-bg': '#fdfbf7',
+                        'base-text': '#334155',
+                        'era-grecia': '#5b8a72',
+                        'era-roma': '#b05c52',
+                        'era-media': '#57534e',
+                        'era-innovacion': '#0284c7'
+                    },
+                    fontFamily: {
+                        'sans': ['Nunito', 'Segoe UI', 'Roboto', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { 
+            background-color: #f0fdf4; /* Color inicial: Grecia (verdecito) */
+            color: #334155; 
+            font-family: 'Nunito', sans-serif; 
+            transition: background-color 0.5s ease; /* Transición suave para el fondo */
+        }
+        
+        .tab-content { display: none; animation: fadeIn 0.4s ease-out forwards; }
+        .tab-content.active { display: block; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        
+        .tab-btn { transition: all 0.3s ease; }
+        .tab-btn.active-grecia { border-bottom-color: #5b8a72; color: #5b8a72; font-weight: 700; background-color: #f0fdf4; }
+        .tab-btn.active-roma { border-bottom-color: #b05c52; color: #b05c52; font-weight: 700; background-color: #fef2f2; }
+        .tab-btn.active-media { border-bottom-color: #57534e; color: #57534e; font-weight: 700; background-color: #f5f5f4; }
+        .tab-btn.active-innovacion { border-bottom-color: #0284c7; color: #0284c7; font-weight: 700; background-color: #f0f9ff; }
+
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 650px;
+            margin-left: auto;
+            margin-right: auto;
+            height: 40vh;
+            min-height: 350px;
+            max-height: 450px;
+        }
+
+        .css-tooltip {
+            visibility: hidden;
+            position: absolute;
+            background-color: rgba(15, 23, 42, 0.9);
+            color: white;
+            text-align: center;
+            padding: 8px 12px;
+            border-radius: 8px;
+            z-index: 50;
+            bottom: 110%;
+            left: 50%;
+            transform: translateX(-50%);
+            opacity: 0;
+            transition: opacity 0.2s, bottom 0.2s;
+            font-size: 0.85rem;
+            width: max-content;
+            max-width: 200px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            pointer-events: none;
+        }
+        .css-tooltip::after {
+            content: "";
+            position: absolute;
+            top: 100%;
+            left: 50%;
+            margin-left: -5px;
+            border-width: 5px;
+            border-style: solid;
+            border-color: rgba(15, 23, 42, 0.9) transparent transparent transparent;
+        }
+        .has-css-tooltip:hover .css-tooltip {
+            visibility: visible;
+            opacity: 1;
+            bottom: 125%;
+        }
+
+        /* Efectos Visuales al cambiar de pestaña */
+        #fx-overlay {
+            position: fixed;
+            top: 0; left: 0; width: 100vw; height: 100vh;
+            pointer-events: none;
+            z-index: 9999;
+            opacity: 0;
+            transition: opacity 1.5s ease-out; /* Desvanecimiento suave */
+        }
+        .fx-flash-grecia { background: radial-gradient(circle at center, rgba(167, 243, 208, 0.4) 0%, transparent 80%); opacity: 1 !important; transition: none !important; }
+        .fx-flash-roma { background: radial-gradient(circle at center, rgba(254, 202, 202, 0.3) 0%, transparent 80%); opacity: 1 !important; transition: none !important; }
+        .fx-flash-media { background: linear-gradient(to bottom, rgba(253, 230, 138, 0.5) 0%, rgba(253, 230, 138, 0) 100%); opacity: 1 !important; transition: none !important; } /* Iluminación divina desde el techo */
+        .fx-flash-innovacion { background: radial-gradient(circle at center, rgba(186, 230, 253, 0.4) 0%, transparent 80%); opacity: 1 !important; transition: none !important; }
+    </style>
+</head>
+<body class="antialiased min-h-screen flex flex-col">
+
+    <!-- Capa para los efectos de iluminación -->
+    <div id="fx-overlay"></div>
+
+    <!-- HEADER & NAVIGATION -->
+    <header class="bg-white shadow-sm border-b border-gray-200 sticky top-0 z-40">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row justify-between items-center gap-4">
+            <div>
+                <h1 class="text-3xl font-extrabold text-gray-900 tracking-tight flex items-center gap-3">
+                    <span class="text-4xl">🏥</span> Cómo cambiaron los hospitales
+                </h1>
+                <p class="text-gray-500 mt-2 text-lg">Un viaje interactivo desde la Antigüedad hasta la Edad Media.</p>
+            </div>
+        </div>
+        
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+            <nav class="flex overflow-x-auto border-b border-gray-100" aria-label="Tabs" id="era-tabs">
+                <button onclick="changeEra('grecia')" class="tab-btn active-grecia flex-1 min-w-[150px] py-4 px-2 border-b-4 border-transparent text-center text-sm sm:text-base font-medium text-gray-500 hover:text-gray-700 hover:bg-gray-50 rounded-t-lg transition-all" data-target="grecia">
+                    🌿 1. Grecia
+                </button>
+                <button onclick="changeEra('roma')" class="tab-btn flex-1 min-w-[150px] py-4 px-2 border-b-4 border-transparent text-center text-sm sm:text-base font-medium text-gray-500 hover:text-gray-700 hover:bg-gray-50 rounded-t-lg transition-all" data-target="roma">
+                    🛡️ 2. Roma
+                </button>
+                <button onclick="changeEra('media')" class="tab-btn flex-1 min-w-[150px] py-4 px-2 border-b-4 border-transparent text-center text-sm sm:text-base font-medium text-gray-500 hover:text-gray-700 hover:bg-gray-50 rounded-t-lg transition-all" data-target="media">
+                    ⛪ 3. Edad Media
+                </button>
+                <button onclick="changeEra('innovacion')" class="tab-btn flex-1 min-w-[150px] py-4 px-2 border-b-4 border-transparent text-center text-sm sm:text-base font-medium text-gray-500 hover:text-gray-700 hover:bg-gray-50 rounded-t-lg transition-all" data-target="innovacion">
+                    💡 4. Innovaciones
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <main class="flex-grow max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full space-y-12">
+        
+        <!-- INTRO SECTION -->
+        <section class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 sm:p-8">
+            <h2 class="text-xl font-bold mb-3 text-gray-800">¡Bienvenidos al recorrido arquitectónico!</h2>
+            <p class="text-gray-600 leading-relaxed text-lg">
+                ¡Los lugares donde nos curamos han cambiado muchísimo a lo largo de la historia! Si nos fijamos en la Antigüedad y la Edad Media, veremos cómo pasamos de tener enormes complejos al aire libre a fortalezas cerradas de piedra. Navega por las pestañas para explorar todo este conocimiento y diviértete con el minijuego de diagnóstico histórico al final.
+            </p>
+        </section>
+
+        <!-- CONTENT TABS -->
+        <section class="bg-white rounded-2xl shadow-lg border border-gray-100 overflow-hidden">
+            
+            <!-- GRECIA -->
+            <div id="content-grecia" class="tab-content active p-6 sm:p-10">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-10">
+                    <div>
+                        <h2 class="text-3xl font-extrabold text-era-grecia mb-6">Grecia: ¡Curación al aire libre!</h2>
+                        <div class="bg-green-50 rounded-lg p-4 mb-6 border border-green-100">
+                            <p class="text-sm font-semibold text-green-800 uppercase tracking-wider mb-1">Contexto de la sección</p>
+                            <p class="text-green-900 text-sm">Aquí exploramos el <em>Asclepeion</em>, el modelo griego. Interactúa con el mapa de la derecha para ver cómo la arquitectura fomentaba la conexión con la naturaleza, combinando magia, agua y espacios abiertos en un diseño descentralizado.</p>
+                        </div>
+
+                        <!-- Espacio para Imagen -->
+                        <div class="mb-6 rounded-xl shadow-sm border border-green-200 overflow-hidden flex items-center justify-center w-full bg-green-50">
+                            <img src="" alt="Asclepeion en Grecia" class="w-full h-auto max-h-80 object-cover">
+                        </div>
+
+                        <p class="text-gray-700 mb-6 text-lg">En la antigua Grecia, el modelo estrella era el <strong>Asclepeion</strong>, un complejo dedicado a Asclepio, el dios de la medicina.</p>
+                        
+                        <h3 class="text-xl font-bold text-gray-800 mb-3">¿Cómo pensaban en esa época?</h3>
+                        <ul class="space-y-4 mb-8">
+                            <li class="flex items-start">
+                                <span class="text-2xl mr-3">☀️</span>
+                                <p class="text-gray-700"><strong>Un toque mágico y natural:</strong> La medicina griega temprana era una mezcla de observar la naturaleza y tener mucha fe. Los enfermos viajaban lejos a estos santuarios buscando un milagro. Su tratamiento estrella era la "incubación": ¡básicamente dormían en un cuarto sagrado esperando que el dios les diera la cura o un consejo a través de un sueño!</p>
+                            </li>
+                            <li class="flex items-start">
+                                <span class="text-2xl mr-3">🧘</span>
+                                <p class="text-gray-700"><strong>Salud para cuerpo y mente:</strong> Los griegos creían firmemente que para estar sanos, la mente y el cuerpo debían estar en total equilibrio. Por eso, sus "hospitales" no parecían clínicas aburridas, ¡sino increíbles centros culturales para relajarse por completo!</p>
+                            </li>
+                        </ul>
+
+                        <h3 class="text-xl font-bold text-gray-800 mb-3">¿Cómo eran estos lugares?</h3>
+                        <ul class="list-disc pl-5 space-y-2 text-gray-700">
+                            <li><strong>Integrados en la naturaleza:</strong> ¡Cero muros opresivos! Construidos en colinas o valles preciosos con terrazas y vistas.</li>
+                            <li><strong>Todo por separado:</strong> Varios pabellones repartidos por enormes jardines.</li>
+                            <li><strong>El famoso pórtico (*Stoa*):</strong> Largas galerías con techo, abiertas por un lado. ¡Entraba brisa y sol directo!</li>
+                            <li><strong>Mucha agua:</strong> Fuentes, acueductos y baños termales para purificarse.</li>
+                            <li><strong>Extras increíbles:</strong> ¡Teatros y gimnasios dentro del complejo!</li>
+                        </ul>
+                    </div>
+                    
+                    <!-- CSS Interactive Map: Greece -->
+                    <div class="bg-gray-50 rounded-2xl p-6 border-2 border-green-100 flex flex-col items-center justify-center">
+                        <h4 class="font-bold text-gray-700 mb-2 text-center">Planta Conceptual: El Asclepeion</h4>
+                        <p class="text-xs text-gray-500 mb-8 text-center bg-white px-3 py-1 rounded-full shadow-sm border border-gray-200">Pasa el cursor sobre los edificios para explorar</p>
+                        
+                        <div class="relative w-full max-w-sm aspect-square bg-[#e8f4ec] rounded-full border-[12px] border-[#d1e8d8] p-6 grid grid-cols-3 grid-rows-3 gap-4 shadow-inner">
+                            <div class="has-css-tooltip col-start-2 row-start-2 bg-white border border-gray-300 shadow-md flex items-center justify-center text-3xl rounded cursor-help hover:scale-110 transition-transform">
+                                🏛️
+                                <span class="css-tooltip"><strong>Templo de Asclepio</strong><br>El corazón mágico y religioso del complejo.</span>
+                            </div>
+                            <div class="has-css-tooltip col-start-1 row-start-1 bg-green-200/60 rounded-full flex items-center justify-center text-2xl cursor-help hover:scale-110 transition-transform">
+                                🌳
+                                <span class="css-tooltip"><strong>Jardines</strong><br>Para pasear y relajar la mente. ¡Cero muros!</span>
+                            </div>
+                            <div class="has-css-tooltip col-start-3 row-start-1 bg-blue-200/60 rounded-lg flex items-center justify-center text-2xl cursor-help hover:scale-110 transition-transform">
+                                ⛲
+                                <span class="css-tooltip"><strong>Baños Termales</strong><br>Agua vital para terapias y purificación.</span>
+                            </div>
+                            <div class="has-css-tooltip col-start-1 row-start-2 bg-amber-100 border-2 border-amber-200 flex items-center justify-center cursor-help hover:scale-110 transition-transform">
+                                🛏️🌬️
+                                <span class="css-tooltip"><strong>La Stoa (Pórtico)</strong><br>Área de descanso abierta para que entre el sol y el aire.</span>
+                            </div>
+                            <div class="has-css-tooltip col-start-3 row-start-2 bg-purple-100 border-2 border-purple-200 flex items-center justify-center cursor-help hover:scale-110 transition-transform">
+                                😴✨
+                                <span class="css-tooltip"><strong>Abaton</strong><br>Cuarto sagrado para la "incubación" (dormir esperando un milagro).</span>
+                            </div>
+                            <div class="has-css-tooltip col-start-2 row-start-3 bg-orange-100 border-2 border-orange-200 rounded-[50%_50%_0_0] flex items-end pb-2 justify-center text-2xl cursor-help hover:scale-110 transition-transform">
+                                🎭
+                                <span class="css-tooltip"><strong>Teatro</strong><br>Salud mental a través del espectáculo.</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ROMA -->
+            <div id="content-roma" class="tab-content p-6 sm:p-10">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-10">
+                    <div>
+                        <h2 class="text-3xl font-extrabold text-era-roma mb-6">Roma: Eficiencia militar y pública</h2>
+                        <div class="bg-red-50 rounded-lg p-4 mb-6 border border-red-100">
+                            <p class="text-sm font-semibold text-red-800 uppercase tracking-wider mb-1">Contexto de la sección</p>
+                            <p class="text-red-900 text-sm">Descubre cómo los romanos cambiaron el enfoque hacia la logística y la ingeniería. El diagrama muestra el <em>Valetudinarium</em>, el primer hospital estructurado con pasillos y habitaciones para maximizar la eficiencia y aislamiento.</p>
+                        </div>
+
+                        <!-- Espacio para Imagen -->
+                        <div class="mb-6 rounded-xl shadow-sm border border-red-200 overflow-hidden flex items-center justify-center text-red-800 font-medium text-center w-full">
+                                                    </div>
+
+                        <p class="text-gray-700 mb-6 text-lg">Mientras Grecia apostaba por lo espiritual y lo natural, Roma era súper práctica y pensaba en la eficiencia, en lo militar y en construir cosas gigantes.</p>
+                        
+                        <h3 class="text-xl font-bold text-gray-800 mb-3">¿Cómo pensaban en esa época?</h3>
+                        <ul class="space-y-4 mb-8">
+                            <li class="flex items-start">
+                                <span class="text-2xl mr-3">⚔️</span>
+                                <p class="text-gray-700"><strong>Todo por el ejército:</strong> Roma tenía tropas por todas partes conquistando territorios. Necesitaban recuperar a sus soldados heridos súper rápido para devolverlos a la batalla. ¡Así nacieron sus primeros hospitales militares!</p>
+                            </li>
+                            <li class="flex items-start">
+                                <span class="text-2xl mr-3">🚰</span>
+                                <p class="text-gray-700"><strong>Limpieza en la ciudad:</strong> Como las ciudades romanas estaban llenísimas de gente, necesitaban evitar enfermedades a toda costa. Para ellos, la clave era traer agua limpia y sacar las aguas sucias lejos de las casas.</p>
+                            </li>
+                        </ul>
+
+                        <h3 class="text-xl font-bold text-gray-800 mb-3">¿Cómo eran estos lugares?</h3>
+                        <ul class="list-disc pl-5 space-y-2 text-gray-700">
+                            <li><strong>Los hospitales militares (*Valetudinaria*):</strong>
+                                <ul class="list-circle pl-5 mt-2 space-y-1 text-sm">
+                                    <li><strong>Diseño cuadrado:</strong> Edificios súper organizados alrededor de un gran patio central.</li>
+                                    <li><strong>Pasillos y cuartos:</strong> ¡Fueron los pioneros en usar pasillos! Cuartitos para 3 a 5 pacientes para separar, reducir ruido y mover médicos rapidísimo.</li>
+                                </ul>
+                            </li>
+                            <li><strong>Obras gigantes en la ciudad:</strong> Acueductos kilométricos, inmensas termas y un súper sistema de alcantarillado (la Cloaca Máxima).</li>
+                        </ul>
+                    </div>
+                    
+                    <!-- CSS Interactive Map: Rome -->
+                    <div class="bg-gray-50 rounded-2xl p-6 border-2 border-red-100 flex flex-col items-center justify-center">
+                        <h4 class="font-bold text-gray-700 mb-2 text-center">Planta Conceptual: Valetudinarium</h4>
+                        <p class="text-xs text-gray-500 mb-8 text-center bg-white px-3 py-1 rounded-full shadow-sm border border-gray-200">Pasa el cursor sobre la estructura de cuartos</p>
+                        
+                        <div class="relative w-full max-w-sm aspect-square bg-orange-50 border-8 border-era-roma p-2 flex flex-col justify-between shadow-lg">
+                            <div class="has-css-tooltip w-full h-8 bg-gray-200 border-2 border-gray-400 flex items-center justify-center text-[10px] font-bold tracking-widest cursor-ns-resize hover:bg-gray-300 transition-colors">
+                                P A S I L L O &nbsp;&nbsp; P E R I M E T R A L
+                                <span class="css-tooltip"><strong>El Pasillo</strong><br>Innovación romana para el movimiento rápido de médicos y logística.</span>
+                            </div>
+                            
+                            <div class="flex-grow flex my-2 gap-2">
+                                <div class="w-1/3 flex flex-col gap-1">
+                                    <div class="has-css-tooltip flex-1 bg-white border border-red-800 flex items-center justify-center text-xs cursor-help hover:bg-red-50 transition-colors">🛏️<span class="css-tooltip"><strong>Cuarto pequeño</strong><br>Aísla de 3 a 5 heridos. Reduce el ruido.</span></div>
+                                    <div class="has-css-tooltip flex-1 bg-white border border-red-800 flex items-center justify-center text-xs cursor-help hover:bg-red-50 transition-colors">🛏️<span class="css-tooltip"><strong>Cuarto pequeño</strong><br>Aísla de 3 a 5 heridos. Reduce el ruido.</span></div>
+                                    <div class="has-css-tooltip flex-1 bg-white border border-red-800 flex items-center justify-center text-xs cursor-help hover:bg-red-50 transition-colors">🛏️<span class="css-tooltip"><strong>Cuarto pequeño</strong><br>Aísla de 3 a 5 heridos. Reduce el ruido.</span></div>
+                                </div>
+                                
+                                <div class="has-css-tooltip w-1/3 bg-[#f0f9e8] border-2 border-green-200 flex flex-col items-center justify-center cursor-help">
+                                    <span class="text-2xl">☀️</span>
+                                    <span class="text-[9px] font-bold text-green-700 mt-1">PATIO CENTRAL</span>
+                                    <span class="css-tooltip"><strong>Patio Interior</strong><br>Provee luz y ventilación vital a la estructura cuadrada.</span>
+                                </div>
+
+                                <div class="w-1/3 flex flex-col gap-1">
+                                    <div class="has-css-tooltip flex-1 bg-white border border-red-800 flex items-center justify-center text-xs cursor-help hover:bg-red-50 transition-colors">🛏️<span class="css-tooltip"><strong>Cuarto pequeño</strong><br>Aísla de 3 a 5 heridos. Reduce el ruido.</span></div>
+                                    <div class="has-css-tooltip flex-1 bg-white border border-red-800 flex items-center justify-center text-xs cursor-help hover:bg-red-50 transition-colors">🛏️<span class="css-tooltip"><strong>Cuarto pequeño</strong><br>Aísla de 3 a 5 heridos. Reduce el ruido.</span></div>
+                                    <div class="has-css-tooltip flex-1 bg-white border border-red-800 flex items-center justify-center text-xs cursor-help hover:bg-red-50 transition-colors">🛏️<span class="css-tooltip"><strong>Cuarto pequeño</strong><br>Aísla de 3 a 5 heridos. Reduce el ruido.</span></div>
+                                </div>
+                            </div>
+
+                            <div class="has-css-tooltip w-full h-8 bg-gray-200 border-2 border-gray-400 flex items-center justify-center text-[10px] font-bold tracking-widest cursor-ns-resize hover:bg-gray-300 transition-colors">
+                                P A S I L L O &nbsp;&nbsp; P E R I M E T R A L
+                                <span class="css-tooltip"><strong>El Pasillo</strong><br>Innovación romana para el movimiento rápido de médicos y logística.</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- EDAD MEDIA -->
+            <div id="content-media" class="tab-content p-6 sm:p-10">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-10">
+                    <div>
+                        <h2 class="text-3xl font-extrabold text-era-media mb-6">Edad Media: Monasterios y la gran sala</h2>
+                        <div class="bg-stone-100 rounded-lg p-4 mb-6 border border-stone-200">
+                            <p class="text-sm font-semibold text-stone-800 uppercase tracking-wider mb-1">Contexto de la sección</p>
+                            <p class="text-stone-900 text-sm">Tras la caída de Roma, la medicina retrocede a los monasterios. El diagrama ilustra el hacinamiento peligroso de la "Gran Sala", donde la disposición física prioriza ver el altar religioso por encima del aislamiento médico.</p>
+                        </div>
+
+                        <!-- Espacio para Imagen -->
+                        <div class="mb-6 rounded-xl shadow-sm border border-stone-200 overflow-hidden flex items-center justify-center text-stone-700 font-medium text-center w-full">
+                                                    </div>
+
+                        <p class="text-gray-700 mb-6 text-lg">Cuando el Imperio Romano cayó en el siglo V, todo cambió de golpe. El espacio para curarse se volvió cerrado, defensivo y súper enfocado en la religión.</p>
+                        
+                        <h3 class="text-xl font-bold text-gray-800 mb-3">¿Cómo pensaban en esa época?</h3>
+                        <ul class="space-y-4 mb-8">
+                            <li class="flex items-start">
+                                <span class="text-2xl mr-3">🏰</span>
+                                <p class="text-gray-700"><strong>El fin de Roma y el poder de la Iglesia:</strong> Las ciudades se vaciaron y las grandes obras colapsaron. Los monasterios se convirtieron en los únicos refugios seguros donde se guardaba algo de conocimiento médico.</p>
+                            </li>
+                            <li class="flex items-start">
+                                <span class="text-2xl mr-3">🙏</span>
+                                <p class="text-gray-700"><strong>Cuidando el alma:</strong> Se pensaba que enfermarse era una prueba divina o un castigo. Por eso, el hospital se enfocaba más en rezar, salvar el alma y dar un lugar digno para morir, dejando la medicina en un segundo plano.</p>
+                            </li>
+                        </ul>
+
+                        <h3 class="text-xl font-bold text-gray-800 mb-3">¿Cómo eran estos lugares?</h3>
+                        <ul class="list-disc pl-5 space-y-2 text-gray-700">
+                            <li><strong>Cerrados a cal y canto:</strong> Se escondieron detrás de gruesos muros de piedra.</li>
+                            <li><strong>La gran sala común:</strong> Una sala gigante parecida al interior de una iglesia, con techos altos y grandes pilares.</li>
+                            <li><strong>Todos juntos (y muy apretados):</strong> ¡Hacinamiento total! Mezclaban a heridos, contagiosos y peregrinos. ¡Varias personas compartían cama!</li>
+                            <li><strong>Mirando al altar:</strong> Diseñada para que todos pudieran ver el altar principal desde sus camas y participar en misa.</li>
+                            <li><strong>Poca luz y menos aire:</strong> Ventanas muy altas y escasas. Lugar oscuro, con malos olores y aire viciado.</li>
+                        </ul>
+                    </div>
+                    
+                    <!-- CSS Interactive Map: Middle Ages -->
+                    <div class="bg-gray-50 rounded-2xl p-6 border-2 border-stone-200 flex flex-col items-center justify-center">
+                        <h4 class="font-bold text-gray-700 mb-2 text-center">Interior: La Gran Sala Monástica</h4>
+                        <p class="text-xs text-gray-500 mb-8 text-center bg-white px-3 py-1 rounded-full shadow-sm border border-gray-200">Pasa el cursor sobre el altar y las camas</p>
+                        
+                        <div class="relative w-full max-w-sm h-80 bg-[#44403c] rounded-t-full border-[12px] border-[#292524] p-4 flex flex-col items-center shadow-2xl overflow-hidden">
+                            <div class="has-css-tooltip absolute bottom-4 left-0 w-2 h-16 bg-blue-100/20 rounded-r-full cursor-help">
+                                <span class="css-tooltip"><strong>Ventanas escasas</strong><br>Poca luz y aire viciado para mantener la fortaleza.</span>
+                            </div>
+                            <div class="has-css-tooltip absolute bottom-4 right-0 w-2 h-16 bg-blue-100/20 rounded-l-full cursor-help">
+                                <span class="css-tooltip"><strong>Ventanas escasas</strong><br>Poca luz y aire viciado para mantener la fortaleza.</span>
+                            </div>
+
+                            <div class="has-css-tooltip mt-6 mb-8 relative z-10 cursor-help transition-transform hover:scale-110">
+                                <span class="text-5xl drop-shadow-[0_0_15px_rgba(250,204,21,0.8)]">✝️</span>
+                                <div class="absolute top-full mt-2 w-48 -left-20 bg-yellow-500/20 h-40 blur-xl -z-10"></div>
+                                <span class="css-tooltip"><strong>El Altar Principal</strong><br>El foco de toda la sala. La arquitectura prioriza el cuidado del alma.</span>
+                            </div>
+                            
+                            <div class="w-full flex justify-between px-2 mt-4 gap-4 z-10">
+                                <div class="w-1/2 flex flex-col gap-2">
+                                    <div class="has-css-tooltip h-8 bg-[#78350f] rounded flex items-center justify-end px-2 text-xs cursor-help hover:bg-amber-700 transition-colors">🤒🤕 <span class="css-tooltip"><strong>Cama Compartida</strong><br>Hacinamiento. Infecciosos y heridos se mezclan.</span></div>
+                                    <div class="has-css-tooltip h-8 bg-[#78350f] rounded flex items-center justify-end px-2 text-xs cursor-help hover:bg-amber-700 transition-colors">🤢👩‍🍼 <span class="css-tooltip"><strong>Cama Compartida</strong><br>Hacinamiento. Infecciosos y heridos se mezclan.</span></div>
+                                    <div class="has-css-tooltip h-8 bg-[#78350f] rounded flex items-center justify-end px-2 text-xs cursor-help hover:bg-amber-700 transition-colors">🛌 <span class="css-tooltip"><strong>Orientación Visual</strong><br>Todas las camas apuntan hacia el altar.</span></div>
+                                </div>
+                                <div class="w-1/2 flex flex-col gap-2">
+                                    <div class="has-css-tooltip h-8 bg-[#78350f] rounded flex items-center justify-start px-2 text-xs cursor-help hover:bg-amber-700 transition-colors">🤒🤕 <span class="css-tooltip"><strong>Cama Compartida</strong><br>Hacinamiento. Infecciosos y heridos se mezclan.</span></div>
+                                    <div class="has-css-tooltip h-8 bg-[#78350f] rounded flex items-center justify-start px-2 text-xs cursor-help hover:bg-amber-700 transition-colors">🤢👩‍🍼 <span class="css-tooltip"><strong>Cama Compartida</strong><br>Hacinamiento. Infecciosos y heridos se mezclan.</span></div>
+                                    <div class="has-css-tooltip h-8 bg-[#78350f] rounded flex items-center justify-start px-2 text-xs cursor-help hover:bg-amber-700 transition-colors">🛌 <span class="css-tooltip"><strong>Orientación Visual</strong><br>Todas las camas apuntan hacia el altar.</span></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- INNOVACIONES -->
+            <div id="content-innovacion" class="tab-content p-6 sm:p-10">
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-10">
+                    <div>
+                        <h2 class="text-3xl font-extrabold text-era-innovacion mb-6">Pabellones y Cuarentenas</h2>
+                        <div class="bg-sky-50 rounded-lg p-4 mb-6 border border-sky-100">
+                            <p class="text-sm font-semibold text-sky-800 uppercase tracking-wider mb-1">Contexto de la sección</p>
+                            <p class="text-sky-900 text-sm">Frente al desastre del hacinamiento, surgen dos innovaciones cruciales. Interactúa con los botones de la derecha para comparar el modelo Islámico (separación científica y patios) y el modelo Europeo tardío (aislamiento extremo por plagas).</p>
+                        </div>
+
+                        <!-- Espacio para Imagen -->
+                        <div class="mb-6 rounded-xl shadow-sm border border-sky-200 overflow-hidden flex items-center justify-center text-sky-800 font-medium text-center w-full">
+                                                    </div>
+
+                        <p class="text-gray-700 mb-6 text-lg">Mientras en Europa dominaba la gran sala monástica, surgieron otras dos súper ideas para lidiar con el avance médico y las peores pandemias de la historia.</p>
+                        
+                        <div class="space-y-6">
+                            <div class="bg-white p-5 rounded-xl border border-gray-200 shadow-sm">
+                                <h3 class="text-lg font-bold text-sky-700 flex items-center mb-2"><span class="mr-2">🕌</span> A. El Mundo Islámico: Los Bimaristanes</h3>
+                                <p class="text-sm text-gray-600 mb-3">Durante su Edad de Oro, rescataron la ciencia antigua. Motivados por su religión a cuidar a los enfermos mediante la ciencia real, construyeron hospitales públicos espectaculares.</p>
+                                <ul class="list-disc pl-5 text-sm text-gray-700 space-y-1">
+                                    <li><strong>Edificios con patios:</strong> Bloques y salas alrededor de luminosos patios al aire libre.</li>
+                                    <li><strong>Salas separadas:</strong> ¡Genios! Separaron a pacientes según su enfermedad (quirófanos, infecciosos, salud mental).</li>
+                                    <li><strong>Ambiente relajante:</strong> Jardines y fuentes de agua para sonido y frescura.</li>
+                                </ul>
+                            </div>
+
+                            <div class="bg-white p-5 rounded-xl border border-gray-200 shadow-sm">
+                                <h3 class="text-lg font-bold text-purple-700 flex items-center mb-2"><span class="mr-2">🛑</span> B. Europa Tardía: Los Lazaretos</h3>
+                                <p class="text-sm text-gray-600 mb-3">La terrible Peste Negra demostró que amontonar gente en una sala era un error mortal que esparcía la infección. ¡Tenían que separar!</p>
+                                <ul class="list-disc pl-5 text-sm text-gray-700 space-y-1">
+                                    <li><strong>Aislamiento total:</strong> Edificios solo para mantener a la gente encerrada y aislada (cuarentena). Lejos en islas o afueras.</li>
+                                    <li><strong>Muros gigantes:</strong> Arquitectura casi como de prisión. Muros altísimos, pocas ventanas. Su meta: atrapar la enfermedad adentro.</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- CSS Interactive Map: Innovations Toggle -->
+                    <div class="bg-gray-50 rounded-2xl p-6 border-2 border-sky-100 flex flex-col items-center justify-center">
+                        <h4 class="font-bold text-gray-700 mb-4 text-center">Dos Respuestas Estructurales</h4>
+                        
+                        <div class="flex space-x-2 mb-6 bg-white p-1 rounded-lg border border-gray-200 shadow-sm">
+                            <button onclick="toggleInnovacion('bimaristan')" id="btn-bimaristan" class="px-4 py-2 bg-sky-600 text-white rounded-md text-sm font-bold shadow-sm transition-colors">Bimaristán</button>
+                            <button onclick="toggleInnovacion('lazareto')" id="btn-lazareto" class="px-4 py-2 bg-transparent text-gray-600 hover:bg-gray-100 rounded-md text-sm font-bold transition-colors">Lazareto</button>
+                        </div>
+                        
+                        <div id="mapa-bimaristan" class="relative w-full max-w-sm aspect-square bg-[#f8fafc] rounded-xl p-3 border-4 border-sky-200 grid grid-cols-3 grid-rows-3 gap-3 shadow-md transition-opacity duration-300">
+                            <div class="has-css-tooltip bg-white border-2 border-sky-600 rounded flex items-center justify-center text-xs font-bold text-sky-800 cursor-help hover:bg-sky-50">Cirugía <span class="css-tooltip">Pabellón separado para higiene.</span></div>
+                            <div class="has-css-tooltip bg-white border-2 border-sky-600 rounded flex items-center justify-center text-xs font-bold text-sky-800 cursor-help hover:bg-sky-50">Ojos <span class="css-tooltip">Pabellón de oftalmología.</span></div>
+                            <div class="has-css-tooltip bg-red-50 border-2 border-red-400 rounded flex items-center justify-center text-xs font-bold text-red-800 cursor-help hover:bg-red-100">Infección <span class="css-tooltip">Separación estricta para no contagiar.</span></div>
+                            
+                            <div class="has-css-tooltip bg-white border-2 border-sky-600 rounded flex items-center justify-center text-xs font-bold text-sky-800 cursor-help hover:bg-sky-50">Botica <span class="css-tooltip">Farmacia del hospital.</span></div>
+                            <div class="has-css-tooltip bg-blue-100 rounded-full flex flex-col items-center justify-center border-4 border-sky-400 cursor-help">
+                                <span class="text-xl">⛲</span>
+                                <span class="css-tooltip"><strong>Patio Central</strong><br>Fuentes para sonido relajante y ventilación cruzada en todas las alas.</span>
+                            </div>
+                            <div class="has-css-tooltip bg-purple-50 border-2 border-purple-400 rounded flex items-center justify-center text-xs font-bold text-purple-800 cursor-help hover:bg-purple-100">Mental <span class="css-tooltip">Pabellón de salud mental.</span></div>
+
+                            <div class="has-css-tooltip col-start-2 bg-sky-700 text-white rounded flex items-center justify-center text-xs font-bold shadow cursor-help">ENTRADA <span class="css-tooltip">Acceso controlado a los patios.</span></div>
+                        </div>
+
+                        <div id="mapa-lazareto" class="hidden relative w-full max-w-sm aspect-square bg-blue-200 rounded-full p-8 flex items-center justify-center shadow-inner transition-opacity duration-300">
+                            <div class="has-css-tooltip w-full h-full bg-stone-300 border-[16px] border-stone-800 flex items-center justify-center rounded-lg relative shadow-2xl cursor-help hover:bg-stone-400 transition-colors">
+                                <span class="absolute top-2 text-[10px] font-bold text-stone-900 tracking-widest bg-stone-100 px-2 py-1 rounded">MURO PERIMETRAL</span>
+                                <div class="text-4xl">🛑🛌</div>
+                                <span class="absolute bottom-2 text-xs font-black text-red-700 tracking-widest bg-white/80 px-2 py-1">AISLAMIENTO 40 DÍAS</span>
+                                
+                                <span class="css-tooltip"><strong>Diseño de Prisión</strong><br>Muros masivos, ubicados en islas o afueras, para atrapar la peste y proteger la ciudad.</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </section>
+
+        <!-- 🎮 MINIJUEGO: TRIAGE HISTÓRICO -->
+        <section class="bg-gradient-to-br from-amber-50 to-orange-50 rounded-2xl shadow-md border border-amber-200 p-6 sm:p-10">
+            <div class="flex items-center gap-3 mb-4">
+                <span class="text-3xl">🎮</span>
+                <h2 class="text-2xl font-extrabold text-amber-900">Minijuego: Triage Histórico</h2>
+            </div>
+            <p class="text-amber-800 mb-6 text-lg">
+                ¡Pon a prueba tus conocimientos! Lee el perfil del paciente y asígnalo al hospital histórico correcto.
+            </p>
+            
+            <div class="bg-white rounded-xl p-6 sm:p-10 shadow-sm border border-amber-100 text-center max-w-4xl mx-auto">
+                <div class="text-sm font-bold text-amber-600 uppercase tracking-widest mb-2">Paciente #<span id="mg-patient-num">1</span></div>
+                <p id="mg-patient-desc" class="text-xl sm:text-2xl text-gray-800 font-medium mb-8 leading-relaxed">Cargando paciente...</p>
+                
+                <div id="mg-options" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <button onclick="checkAnswer('grecia')" class="p-4 bg-green-100 text-green-800 rounded-xl hover:bg-green-200 font-bold transition-transform hover:-translate-y-1 shadow-sm text-lg">🌿 Asclepeion Griego</button>
+                    <button onclick="checkAnswer('roma')" class="p-4 bg-red-100 text-red-800 rounded-xl hover:bg-red-200 font-bold transition-transform hover:-translate-y-1 shadow-sm text-lg">🛡️ Valetudinarium Romano</button>
+                    <button onclick="checkAnswer('media')" class="p-4 bg-stone-200 text-stone-800 rounded-xl hover:bg-stone-300 font-bold transition-transform hover:-translate-y-1 shadow-sm text-lg">⛪ Monasterio Medieval</button>
+                    <button onclick="checkAnswer('innovacion')" class="p-4 bg-sky-100 text-sky-800 rounded-xl hover:bg-sky-200 font-bold transition-transform hover:-translate-y-1 shadow-sm text-lg">🕌 Bimaristán / Lazareto</button>
+                </div>
+
+                <div id="mg-feedback" class="hidden mt-6 p-6 rounded-xl text-left border">
+                    <p id="mg-feedback-text" class="text-lg font-bold mb-4"></p>
+                    <button onclick="nextPatient()" id="mg-btn-next" class="bg-amber-600 text-white px-6 py-3 rounded-lg font-bold hover:bg-amber-700 transition-colors shadow-sm">Siguiente Paciente ➡️</button>
+                </div>
+            </div>
+            
+            <div class="mt-6 text-center font-extrabold text-amber-900 text-xl">
+                Puntuación: <span id="mg-score" class="text-3xl text-amber-600">0</span> / 7
+            </div>
+        </section>
+
+        <!-- DATA VISUALIZATION SECTION -->
+        <section class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 sm:p-10 mb-8">
+            <h2 class="text-2xl font-extrabold mb-4 text-center text-gray-800">Comparativa Arquitectónica Interactiva</h2>
+            <div class="max-w-3xl mx-auto mb-8 bg-gray-50 p-4 rounded-lg border border-gray-200">
+                <p class="text-center text-gray-600 text-sm">
+                    <strong>Contexto Analítico:</strong> Este gráfico radar cuantifica las descripciones del texto, comparando los estilos de construcción en cinco dimensiones críticas. Al cambiar de pestaña arriba, el gráfico resalta automáticamente cómo esa época priorizaba el diseño.
+                </p>
+            </div>
+            
+            <div class="chart-container">
+                <canvas id="radarChart"></canvas>
+            </div>
+        </section>
+
+    </main>
+
+    <footer class="bg-slate-800 text-slate-300 py-8 text-center text-sm border-t-4 border-slate-700">
+        <p>Diseñado para explorar la historia de la salud de forma interactiva y visual.</p>
+    </footer>
+
+    <!-- JAVASCRIPT LOGIC -->
+    <script>
+        // --- CORE LOGIC & STATE ---
+        const state = {
+            activeEra: 'grecia',
+            chartInstance: null
+        };
+
+        // --- UI & CHART LOGIC ---
+        const eraData = {
+            labels: [['Naturaleza', 'y Espacios'], ['Aislamiento', 'de Pacientes'], ['Enfoque', 'Espiritual'], ['Eficiencia', 'y Logística'], ['Ventilación', 'e Iluminación']],
+            datasets: [
+                { label: 'Grecia (Asclepeion)', data: [10, 2, 8, 3, 10], backgroundColor: 'rgba(91, 138, 114, 0.2)', borderColor: 'rgba(91, 138, 114, 1)', pointBackgroundColor: 'rgba(91, 138, 114, 1)', borderWidth: 2 },
+                { label: 'Roma (Valetudinaria)', data: [1, 8, 1, 10, 6], backgroundColor: 'rgba(176, 92, 82, 0.2)', borderColor: 'rgba(176, 92, 82, 1)', pointBackgroundColor: 'rgba(176, 92, 82, 1)', borderWidth: 2 },
+                { label: 'Media (Gran Sala)', data: [0, 0, 10, 1, 1], backgroundColor: 'rgba(87, 83, 78, 0.2)', borderColor: 'rgba(87, 83, 78, 1)', pointBackgroundColor: 'rgba(87, 83, 78, 1)', borderWidth: 2 },
+                { label: 'Innovaciones (Islam)', data: [8, 9, 6, 8, 9], backgroundColor: 'rgba(2, 132, 199, 0.2)', borderColor: 'rgba(2, 132, 199, 1)', pointBackgroundColor: 'rgba(2, 132, 199, 1)', borderWidth: 2 }
+            ]
+        };
+
+        function initChart() {
+            const ctx = document.getElementById('radarChart').getContext('2d');
+            const config = {
+                type: 'radar',
+                data: { labels: eraData.labels, datasets: eraData.datasets },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        r: {
+                            angleLines: { color: 'rgba(0, 0, 0, 0.05)' },
+                            grid: { color: 'rgba(0, 0, 0, 0.05)' },
+                            pointLabels: { font: { size: window.innerWidth < 600 ? 10 : 12, family: "'Nunito', sans-serif", weight: 'bold' }, color: '#475569' },
+                            ticks: { display: false, min: 0, max: 10 }
+                        }
+                    },
+                    plugins: {
+                        legend: { position: 'bottom', labels: { padding: 20, usePointStyle: true, font: { family: "'Nunito', sans-serif" } } },
+                        tooltip: { backgroundColor: 'rgba(15, 23, 42, 0.9)', titleFont: { size: 14 }, bodyFont: { size: 13 }, padding: 12, cornerRadius: 8 }
+                    }
+                }
+            };
+            state.chartInstance = new Chart(ctx, config);
+            highlightChart(state.activeEra);
+        }
+
+        // --- EFECTOS DE SONIDO Y LUZ POR ÉPOCA ---
+        function playEraSound(era) {
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const now = audioCtx.currentTime;
+
+            if (era === 'grecia') {
+                // Brisa / Tono místico natural
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(329.63, now); // Nota Mi
+                osc.frequency.exponentialRampToValueAtTime(440, now + 1.5); // Sube a La
+                gain.gain.setValueAtTime(0, now);
+                gain.gain.linearRampToValueAtTime(0.2, now + 0.5);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 2);
+                osc.connect(gain); gain.connect(audioCtx.destination);
+                osc.start(now); osc.stop(now + 2);
+            } else if (era === 'roma') {
+                // Golpe metálico grave / Tambor militar
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(150, now);
+                osc.frequency.exponentialRampToValueAtTime(40, now + 0.3);
+                gain.gain.setValueAtTime(0.3, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
+                osc.connect(gain); gain.connect(audioCtx.destination);
+                osc.start(now); osc.stop(now + 0.4);
+            } else if (era === 'media') {
+                // Campana de iglesia profunda (Sonido religioso)
+                const freqs = [150, 225, 300, 450];
+                freqs.forEach(f => {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.value = f;
+                    gain.gain.setValueAtTime(0.4 / freqs.length, now);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + 3);
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + 3);
+                });
+            } else if (era === 'innovacion') {
+                // Campanillas de descubrimiento (Agua / Ciencia)
+                const freqs = [523.25, 659.25, 783.99, 1046.50];
+                freqs.forEach((f, i) => {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.value = f;
+                    gain.gain.setValueAtTime(0, now);
+                    gain.gain.setValueAtTime(0.15, now + i * 0.1);
+                    gain.gain.exponentialRampToValueAtTime(0.01, now + i * 0.1 + 0.8);
+                    osc.connect(gain); gain.connect(audioCtx.destination);
+                    osc.start(now); osc.stop(now + i * 0.1 + 0.8);
+                });
+            }
+        }
+
+        function playEraVisual(era) {
+            const overlay = document.getElementById('fx-overlay');
+            overlay.className = ''; // Reiniciar
+            void overlay.offsetWidth; // Forzar un reflow para reiniciar la animación
+            overlay.classList.add(`fx-flash-${era}`);
+            
+            // Quitar la clase inmediatamente inicia la transición CSS de regreso a opacidad 0
+            setTimeout(() => {
+                overlay.classList.remove(`fx-flash-${era}`);
+            }, 50);
+        }
+
+        function changeEra(eraId) {
+            // Evitar reproducir efectos si hacemos clic en la pestaña que ya está activa
+            if(state.activeEra !== eraId) {
+                playEraSound(eraId);
+                playEraVisual(eraId);
+            }
+            
+            state.activeEra = eraId;
+
+            // Cambiar la tonalidad del fondo de la página entera
+            const bgColors = {
+                'grecia': '#f0fdf4',     // Verde muy claro
+                'roma': '#fef2f2',       // Rojo/Terracota muy claro
+                'media': '#f5f5f4',      // Piedra/Gris muy claro
+                'innovacion': '#f0f9ff'  // Azul cielo muy claro
+            };
+            document.body.style.backgroundColor = bgColors[eraId];
+
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                btn.classList.remove('active-grecia', 'active-roma', 'active-media', 'active-innovacion');
+                btn.style.borderBottomColor = 'transparent';
+                btn.style.backgroundColor = 'transparent';
+                if(btn.dataset.target === eraId) btn.classList.add(`active-${eraId}`);
+            });
+
+            document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
+            document.getElementById(`content-${eraId}`).classList.add('active');
+
+            highlightChart(eraId);
+        }
+
+        function highlightChart(eraId) {
+            if(!state.chartInstance) return;
+            const indexMap = { 'grecia': 0, 'roma': 1, 'media': 2, 'innovacion': 3 };
+            const activeIndex = indexMap[eraId];
+
+            state.chartInstance.data.datasets.forEach((dataset, i) => {
+                if (i === activeIndex) {
+                    dataset.borderWidth = 4;
+                    dataset.backgroundColor = dataset.borderColor.replace('1)', '0.5)');
+                } else {
+                    dataset.borderWidth = 1;
+                    dataset.backgroundColor = dataset.borderColor.replace('1)', '0.05)');
+                }
+            });
+            state.chartInstance.update();
+        }
+
+        function toggleInnovacion(type) {
+            const btnBim = document.getElementById('btn-bimaristan');
+            const btnLaz = document.getElementById('btn-lazareto');
+            const mapBim = document.getElementById('mapa-bimaristan');
+            const mapLaz = document.getElementById('mapa-lazareto');
+
+            if (type === 'bimaristan') {
+                btnBim.className = "px-4 py-2 bg-sky-600 text-white rounded-md text-sm font-bold shadow-sm transition-colors";
+                btnLaz.className = "px-4 py-2 bg-transparent text-gray-600 hover:bg-gray-100 rounded-md text-sm font-bold transition-colors";
+                mapBim.classList.remove('hidden');
+                mapLaz.classList.add('hidden');
+            } else {
+                btnLaz.className = "px-4 py-2 bg-purple-700 text-white rounded-md text-sm font-bold shadow-sm transition-colors";
+                btnBim.className = "px-4 py-2 bg-transparent text-gray-600 hover:bg-gray-100 rounded-md text-sm font-bold transition-colors";
+                mapLaz.classList.remove('hidden');
+                mapBim.classList.add('hidden');
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            initChart();
+            initMiniGame();
+            window.addEventListener('resize', () => {
+                if(state.chartInstance) {
+                    state.chartInstance.options.scales.r.pointLabels.font.size = window.innerWidth < 600 ? 10 : 12;
+                    state.chartInstance.update('none');
+                }
+            });
+        });
+
+        // --- 🎮 FEATURE 3: MINIGAME LOGIC ---
+        const mgPatients = [
+            { desc: "Soy un soldado de la legión con una herida de espada en la pierna. Necesito curarme rápido para volver a la frontera.", correct: "roma", explanation: "Los Valetudinaria romanos eran hospitales militares diseñados con pasillos para aislar heridos y devolverlos al combate velozmente." },
+            { desc: "Tengo manchas negras en la piel y mucha fiebre. Vengo en un barco mercante y la gente teme que sea la peste.", correct: "innovacion", explanation: "Deben enviarte a un Lazareto (aislamiento total en cuarentena) para proteger a la ciudad de la pandemia." },
+            { desc: "Soy un filósofo estresado. Busco paz mental, tomar baños purificadores y dormir para que el dios me revele la cura en un sueño.", correct: "grecia", explanation: "En el Asclepeion griego buscaban el equilibrio de mente y cuerpo en un entorno natural y mágico." },
+            { desc: "Soy un peregrino muy pobre y cansado. No busco médicos, solo un lugar sagrado para rezar, descansar y salvar mi alma.", correct: "media", explanation: "En la Edad Media, los hospitales de los monasterios (Gran Sala) ofrecían caridad cristiana y refugio espiritual antes que ciencia." },
+            { desc: "Necesito una operación de cataratas en los ojos. Busco un lugar limpio, con doctores reales y un pabellón exclusivo de oftalmología.", correct: "innovacion", explanation: "En el mundo islámico medieval (Bimaristán) ya operaban con pabellones organizados y separados por especialidades médicas." },
+            { desc: "Tengo problemas de respiración y los sanadores me indicaron reposar con mucha luz solar y brisa constante del bosque, sin muros que me encierren.", correct: "grecia", explanation: "La Stoa (pórtico) de los Asclepeiones griegos permitía descansar al aire libre, protegidos por un techo pero recibiendo sol y viento fresco constantemente." },
+            { desc: "Soy una mujer a punto de dar a luz, pero me han puesto en la misma cama con un anciano que tose mucho. Estamos bajo un techo oscuro que parece el interior de una iglesia.", correct: "media", explanation: "En la Gran Sala de los monasterios medievales no existía separación por enfermedad, provocando un hacinamiento peligroso donde todo tipo de pacientes compartían el espacio." }
+        ];
+
+        let mgCurrentIndex = 0;
+        let mgScore = 0;
+
+        // Función para reproducir sonidos de acierto/error usando la API de audio del navegador
+        function playFeedbackSound(isCorrect) {
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            
+            if (isCorrect) {
+                // Sonido de éxito (verdecito) - Campanilla ascendente
+                oscillator.type = 'sine';
+                oscillator.frequency.setValueAtTime(880, audioCtx.currentTime); 
+                oscillator.frequency.exponentialRampToValueAtTime(1760, audioCtx.currentTime + 0.1); 
+                gainNode.gain.setValueAtTime(0.3, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+                oscillator.start();
+                oscillator.stop(audioCtx.currentTime + 0.3);
+            } else {
+                // Sonido de error (rojito) - Zumbido descendente
+                oscillator.type = 'triangle';
+                oscillator.frequency.setValueAtTime(300, audioCtx.currentTime);
+                oscillator.frequency.exponentialRampToValueAtTime(150, audioCtx.currentTime + 0.2);
+                gainNode.gain.setValueAtTime(0.3, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+                oscillator.start();
+                oscillator.stop(audioCtx.currentTime + 0.3);
+            }
+        }
+
+        // --- SONIDOS Y EFECTOS DE FIN DE JUEGO ---
+        function playEndGameSound(isWin) {
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            
+            const now = audioCtx.currentTime;
+            
+            if (isWin) {
+                // Musiquita feliz (Arpegio Mayor rápido)
+                oscillator.type = 'sine';
+                const freqs = [523.25, 659.25, 783.99, 1046.50]; // Do, Mi, Sol, Do alto
+                freqs.forEach((f, i) => {
+                    oscillator.frequency.setValueAtTime(f, now + i * 0.15);
+                });
+                gainNode.gain.setValueAtTime(0.3, now);
+                gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.7);
+                oscillator.start(now);
+                oscillator.stop(now + 0.7);
+            } else {
+                // Musiquita triste (Notas descendentes graves)
+                oscillator.type = 'sawtooth';
+                const freqs = [196.00, 185.00, 174.61, 164.81]; // Sol, Solb, Fa, Mi graves
+                freqs.forEach((f, i) => {
+                    oscillator.frequency.setValueAtTime(f, now + i * 0.4);
+                });
+                gainNode.gain.setValueAtTime(0.2, now);
+                gainNode.gain.linearRampToValueAtTime(0.01, now + 1.8);
+                oscillator.start(now);
+                oscillator.stop(now + 1.8);
+            }
+        }
+
+        function launchFireworks() {
+            const duration = 3 * 1000;
+            const animationEnd = Date.now() + duration;
+            const defaults = { startVelocity: 30, spread: 360, ticks: 60, zIndex: 100 };
+
+            function randomInRange(min, max) {
+              return Math.random() * (max - min) + min;
+            }
+
+            const interval = setInterval(function() {
+              const timeLeft = animationEnd - Date.now();
+
+              if (timeLeft <= 0) {
+                return clearInterval(interval);
+              }
+
+              const particleCount = 50 * (timeLeft / duration);
+              // Disparos desde la izquierda y derecha
+              confetti(Object.assign({}, defaults, { particleCount, origin: { x: randomInRange(0.1, 0.3), y: Math.random() - 0.2 } }));
+              confetti(Object.assign({}, defaults, { particleCount, origin: { x: randomInRange(0.7, 0.9), y: Math.random() - 0.2 } }));
+            }, 250);
+        }
+
+        function initMiniGame() {
+            mgCurrentIndex = 0;
+            mgScore = 0;
+            document.getElementById('mg-score').innerText = mgScore;
+            
+            // Limpiar estilos si se reinicia
+            const descEl = document.getElementById('mg-patient-desc');
+            descEl.className = "text-xl sm:text-2xl text-gray-800 font-medium mb-8 leading-relaxed";
+            
+            showPatient();
+        }
+
+        function showPatient() {
+            const optionsDiv = document.getElementById('mg-options');
+            const feedbackDiv = document.getElementById('mg-feedback');
+            const btnNext = document.getElementById('mg-btn-next');
+            const descEl = document.getElementById('mg-patient-desc');
+            
+            optionsDiv.classList.remove('hidden');
+            feedbackDiv.classList.add('hidden');
+            
+            if(mgCurrentIndex < mgPatients.length) {
+                document.getElementById('mg-patient-num').innerText = (mgCurrentIndex + 1);
+                descEl.innerText = `"${mgPatients[mgCurrentIndex].desc}"`;
+                btnNext.classList.remove('hidden');
+            } else {
+                // LÓGICA DE FIN DE JUEGO (GANAR O PERDER)
+                document.getElementById('mg-patient-num').innerText = "FINALIZADO";
+                optionsDiv.classList.add('hidden');
+                
+                const isWin = mgScore >= 4; // Gana si pasa las 4 correctas
+                
+                if (isWin) {
+                    descEl.innerHTML = `
+                        <div class="animate-bounce mt-4">
+                            <h2 class="text-6xl md:text-8xl font-black text-green-500 mb-4 drop-shadow-lg tracking-widest uppercase">¡Ganaste!</h2>
+                            <p class="text-2xl text-green-800 font-bold">Lograste ${mgScore} de ${mgPatients.length} aciertos. ¡Excelente trabajo!</p>
+                        </div>
+                    `;
+                    launchFireworks();
+                    playEndGameSound(true);
+                } else {
+                    descEl.innerHTML = `
+                        <div class="mt-4">
+                            <h2 class="text-6xl md:text-8xl font-black text-red-600 mb-4 drop-shadow-lg tracking-widest uppercase">¡Perdiste! 💀</h2>
+                            <p class="text-2xl text-red-800 font-bold mb-2">Solo lograste ${mgScore} de ${mgPatients.length} aciertos.</p>
+                            <p class="text-lg text-gray-600">😢 Necesitas al menos 4 aciertos. ¡Sigue repasando!</p>
+                        </div>
+                    `;
+                    playEndGameSound(false);
+                }
+                
+                feedbackDiv.className = "mt-6 p-6 rounded-xl text-center border bg-white border-amber-200";
+                document.getElementById('mg-feedback-text').innerText = "Has completado la prueba histórica.";
+                btnNext.classList.add('hidden');
+                
+                // Add replay button dynamically
+                if (!document.getElementById('btn-replay')) {
+                    const replayBtn = document.createElement('button');
+                    replayBtn.id = 'btn-replay';
+                    replayBtn.innerText = 'Intentar de Nuevo 🔄';
+                    replayBtn.className = 'bg-amber-600 text-white px-8 py-4 rounded-xl font-bold hover:bg-amber-700 transition-colors shadow-md mt-4 text-xl';
+                    replayBtn.onclick = initMiniGame;
+                    feedbackDiv.appendChild(replayBtn);
+                } else {
+                    document.getElementById('btn-replay').innerText = 'Intentar de Nuevo 🔄';
+                    document.getElementById('btn-replay').classList.remove('hidden');
+                }
+                
+                feedbackDiv.classList.remove('hidden');
+            }
+        }
+
+        function checkAnswer(answer) {
+            const patient = mgPatients[mgCurrentIndex];
+            const feedbackDiv = document.getElementById('mg-feedback');
+            const feedbackText = document.getElementById('mg-feedback-text');
+            const optionsDiv = document.getElementById('mg-options');
+            
+            optionsDiv.classList.add('hidden');
+            feedbackDiv.classList.remove('hidden');
+            
+            if(answer === patient.correct) {
+                mgScore++;
+                document.getElementById('mg-score').innerText = mgScore;
+                feedbackDiv.className = "mt-6 p-6 rounded-xl text-left border-4 bg-green-100 border-green-400 text-green-900 shadow-lg transform transition-all scale-105 duration-300";
+                feedbackText.innerHTML = "✅ ¡Correcto! " + patient.explanation;
+                playFeedbackSound(true);
+            } else {
+                feedbackDiv.className = "mt-6 p-6 rounded-xl text-left border-4 bg-red-100 border-red-400 text-red-900 shadow-lg transform transition-all scale-105 duration-300";
+                feedbackText.innerHTML = "❌ ¡Equivocado! " + patient.explanation;
+                playFeedbackSound(false);
+            }
+
+            // Regresar el tamaño a la normalidad después de un instante para un efecto de "pop"
+            setTimeout(() => {
+                feedbackDiv.classList.remove('scale-105');
+            }, 300);
+        }
+
+        function nextPatient() {
+            mgCurrentIndex++;
+            showPatient();
+            
+            // Hide replay button during gameplay if it exists
+            const replayBtn = document.getElementById('btn-replay');
+            if(replayBtn) replayBtn.classList.add('hidden');
+        }
+
+    </script>
+</body>
+</html>
